@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+
+<!-- ✅ TELEGRAM MINI APP SDK — required for Mini App features -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<title>Hanuman Quest</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+  *, *::before, *::after {
+    margin: 0; padding: 0; box-sizing: border-box;
+    image-rendering: pixelated;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #1a0a2e;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: 'Press Start 2P', monospace;
+  }
+
+  #wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    /* Respect Telegram safe areas (notch, home bar) */
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  #hud {
+    display: flex;
+    justify-content: space-between;
+    color: #fff;
+    font-size: clamp(6px, 2vw, 11px);
+    text-shadow: 2px 2px #000;
+    width: 100%;
+    max-width: 800px;
+    padding: 2px 10px 4px;
+    flex-shrink: 0;
+  }
+
+  #canvasWrap {
+    width: 100%;
+    max-width: 800px;
+    border: 3px solid #f7c948;
+    box-shadow: 0 0 24px #f7c94866;
+    flex-shrink: 0;
+    line-height: 0;
+    position: relative;
+  }
+
+  #gameCanvas { display: block; width: 100%; height: auto; }
+
+  /* ── Touch Controls ── */
+  #touchControls {
+    display: none;
+    width: 100%;
+    max-width: 800px;
+    padding: 8px 14px 4px;
+    justify-content: space-between;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 54px);
+    grid-template-rows: 54px;
+    gap: 5px;
+    align-items: center;
+  }
+
+  .tbtn {
+    width: 54px; height: 54px;
+    border-radius: 12px;
+    border: 3px solid #f7c94877;
+    background: rgba(247, 201, 72, 0.15);
+    color: #f7c948;
+    font-size: 20px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    touch-action: none;
+    transition: background 0.06s, transform 0.06s;
+  }
+  .tbtn.pressed {
+    background: rgba(247, 201, 72, 0.42);
+    border-color: #f7c948;
+    transform: scale(0.91);
+  }
+
+  .jump-btn {
+    width: 78px; height: 78px;
+    border-radius: 50%;
+    border: 3px solid #f7c94877;
+    background: rgba(247, 201, 72, 0.15);
+    color: #f7c948;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 10px;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    touch-action: none;
+    transition: background 0.06s, transform 0.06s;
+  }
+  .jump-btn .j-arrow { font-size: 22px; line-height: 1; }
+  .jump-btn.pressed {
+    background: rgba(247, 201, 72, 0.48);
+    border-color: #f7c948;
+    transform: scale(0.91);
+  }
+
+  /* Telegram color theme integration */
+  body.tg-theme { background: var(--tg-theme-bg-color, #1a0a2e); }
+
+  #message {
+    color: #f7c948;
+    font-size: clamp(5px, 1.6vw, 9px);
+    text-align: center;
+    text-shadow: 2px 2px #000;
+    padding: 4px;
+    line-height: 1.9;
+    flex-shrink: 0;
+  }
+
+  /* Show touch controls on any touch device */
+  @media (pointer: coarse) {
+    #touchControls { display: flex; }
+    #message { display: none; }
+  }
+  @media (max-width: 440px) {
+    .tbtn { width: 46px; height: 46px; font-size: 17px; }
+    .jump-btn { width: 68px; height: 68px; }
+  }
+</style>
+</head>
+<body>
+<div id="wrapper">
+  <div id="hud">
+    <span>SCORE: <span id="score">0</span></span>
+    <span>⚡ HANUMAN ⚡</span>
+    <span>LIVES: <span id="lives">3</span></span>
+  </div>
+
+  <div id="canvasWrap">
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+  </div>
+
+  <div id="touchControls">
+    <div class="dpad">
+      <div class="tbtn" id="btn-left">◀</div>
+      <div class="tbtn" id="btn-up">▲</div>
+      <div class="tbtn" id="btn-right">▶</div>
+    </div>
+    <div class="jump-btn" id="btn-jump">
+      <span class="j-arrow">↑</span>
+      <span>JUMP</span>
+    </div>
+  </div>
+
+  <div id="message">← → MOVE &nbsp;|&nbsp; SPACE / ↑ JUMP &nbsp;|&nbsp; Double-jump in air! ✨</div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════
+//  TELEGRAM MINI APP INTEGRATION
+// ══════════════════════════════════════════════
+const tg = window.Telegram?.WebApp;
+
+if (tg) {
+  // Tell Telegram the app is ready
+  tg.ready();
+
+  // Expand to full height
+  tg.expand();
+
+  // Request fullscreen (supported in newer clients)
+  if (tg.requestFullscreen) tg.requestFullscreen();
+
+  // Lock to landscape for the best gameplay experience
+  if (tg.lockOrientation) tg.lockOrientation();
+
+  // Apply Telegram color theme so the UI matches the user's Telegram theme
+  document.body.classList.add('tg-theme');
+
+  // Hide the Telegram back button's default close behaviour
+  // (we handle restart ourselves)
+  tg.BackButton.onClick(() => {
+    if (gameState === 'win' || gameState === 'gameover') {
+      restartGame();
+      tg.BackButton.hide();
+    } else {
+      tg.close();
+    }
+  });
+
+  // Disable the main button (we don't need it)
+  tg.MainButton.hide();
+
+  // Listen for fullscreen/orientation change to refit canvas
+  tg.onEvent('fullscreenChanged', () => fitCanvas());
+  tg.onEvent('safeAreaChanged', () => fitCanvas());
+}
+
+// ══════════════════════════════════════════════
+//  HAPTIC FEEDBACK HELPER
+// ══════════════════════════════════════════════
+function haptic(style = 'light') {
+  try { tg?.HapticFeedback?.impactOccurred(style); } catch(e) {}
+}
+function hapticNotif(type = 'success') {
+  try { tg?.HapticFeedback?.notificationOccurred(type); } catch(e) {}
+}
+
+// ══════════════════════════════════════════════
+//  CANVAS + GAME SETUP
+// ══════════════════════════════════════════════
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const TILE = 32;
+let score = 0, lives = 3, gameState = 'playing', deathTimer = 0, camX = 0, frame = 0;
+
+function fitCanvas() {
+  // Recalculate layout on orientation or safe area change
+  const wrap = document.getElementById('canvasWrap');
+  if (wrap) wrap.style.maxWidth = window.innerWidth > window.innerHeight ? '100%' : '800px';
+}
+window.addEventListener('resize', fitCanvas);
+fitCanvas();
+
+// ── Virtual input ──
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+function wireBtn(id, code) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const on  = e => { e.preventDefault(); keys[code] = true;  el.classList.add('pressed'); };
+  const off = e => { e.preventDefault(); keys[code] = false; el.classList.remove('pressed'); };
+  el.addEventListener('touchstart',  on,  { passive: false });
+  el.addEventListener('touchend',    off, { passive: false });
+  el.addEventListener('touchcancel', off, { passive: false });
+  el.addEventListener('mousedown',  on);
+  el.addEventListener('mouseup',    off);
+  el.addEventListener('mouseleave', off);
+}
+wireBtn('btn-left',  'ArrowLeft');
+wireBtn('btn-right', 'ArrowRight');
+wireBtn('btn-up',    'ArrowUp');
+wireBtn('btn-jump',  'Space');
+
+// ── Palette ──
+const PAL = {
+  fur:'#f5f0e8', furShadow:'#d4cfc8',
+  armor:'#e8e0c0', armorShine:'#fff8d0', armorDark:'#b8a870',
+  gold:'#f0c030', goldDark:'#c09010',
+  blue:'#2255cc', blueLight:'#4488ee', blueDark:'#112288',
+  skin:'#c8a060', tail:'#e8e0d0', red:'#cc2020',
+  ground:'#a87040', groundTop:'#58a836',
+  brick:'#c04010', brickDark:'#802808',
+  coin:'#f8d800', coinShine:'#fff8a0',
+  enemy:'#8833cc', enemyDark:'#551199',
+  cloud:'#fff', cloudShadow:'#d0d8ff',
+  flag:'#f7c948', flagPole:'#888',
+};
+
+// ── Level ──
+const WORLD_W = 60, WORLD_H = 13;
+const level = [];
+for (let r = 0; r < WORLD_H; r++) level.push(new Array(WORLD_W).fill(0));
+for (let c = 0; c < WORLD_W - 4; c++) level[12][c] = 1;
+for (let c = WORLD_W - 6; c < WORLD_W; c++) level[12][c] = 1;
+[15,16,17,28,29,38,39,40].forEach(c => level[12][c] = 0);
+[[9,8,3],[10,8,3],[11,8,3],[20,7,3],[21,7,3],[22,7,3],[32,8,4],[33,8,4],[34,8,4],[44,7,3],[45,7,3]]
+  .forEach(([c,r,t]) => level[r][c] = t);
+[[7,9,2],[8,9,2],[13,9,2],[14,9,2],[25,9,2],[26,9,2],[36,9,2],[37,9,2],[48,9,2],[49,9,2]]
+  .forEach(([c,r,t]) => level[r][c] = t);
+const COIN_TILES = [[5,10],[6,10],[12,10],[19,9],[20,6],[21,6],[33,7],[34,7],[44,6],[46,6]];
+COIN_TILES.forEach(([c,r]) => level[r][c] = 4);
+level[8][WORLD_W-3]=6; level[9][WORLD_W-3]=6; level[10][WORLD_W-3]=6; level[11][WORLD_W-3]=6;
+
+let coins = [], enemies = [], particles = [], blocks = [];
+
+function buildDynamics() {
+  coins = []; enemies = []; particles = []; blocks = [];
+  for (let r = 0; r < WORLD_H; r++) for (let c = 0; c < WORLD_W; c++) {
+    if (level[r][c] === 4) { coins.push({x:c*TILE+8,y:r*TILE+8,w:16,h:16,alive:true,anim:Math.random()*Math.PI*2}); }
+    if (level[r][c] === 3) { blocks.push({col:c,row:r,hit:false}); }
+  }
+  // Coins were already replaced with 0 after first build, restore from backup
+  COIN_TILES.forEach(([c,r]) => {
+    if (!coins.find(co => Math.abs(co.x - (c*TILE+8)) < 2)) {
+      coins.push({x:c*TILE+8,y:r*TILE+8,w:16,h:16,alive:true,anim:Math.random()*Math.PI*2});
+    }
+  });
+  [{c:8,r:12},{c:18,r:12},{c:25,r:12},{c:31,r:12},{c:43,r:12},{c:51,r:12}].forEach(({c,r}) => {
+    enemies.push({x:c*TILE,y:(r-1)*TILE,w:28,h:30,vx:-1.2,vy:0,alive:true,dead:false,deadTimer:0,animT:0});
+  });
+}
+buildDynamics();
+
+// ── Player ──
+const player = {
+  x:TILE*2, y:TILE*10, w:30, h:36,
+  vx:0, vy:0, onGround:false, dir:1,
+  animFrame:0, animTimer:0, invincible:0,
+  jumpsLeft:2, jumpPressed:false
+};
+
+function isSolid(c,r) {
+  if (c<0||r<0||c>=WORLD_W||r>=WORLD_H) return r>=WORLD_H;
+  const t=level[r][c]; return t===1||t===2||t===3;
+}
+function tileAt(px,py) { return {c:Math.floor(px/TILE), r:Math.floor(py/TILE)}; }
+
+function moveEntity(e, cb) {
+  e.x += e.vx;
+  if (e.vx > 0) { let {c,r}=tileAt(e.x+e.w,e.y+2); if(isSolid(c,r)){e.x=c*TILE-e.w;e.vx=0;} let {c:c2,r:r2}=tileAt(e.x+e.w,e.y+e.h-2); if(isSolid(c2,r2)){e.x=c2*TILE-e.w;e.vx=0;} }
+  else if (e.vx < 0) { let {c,r}=tileAt(e.x,e.y+2); if(isSolid(c,r)){e.x=(c+1)*TILE;e.vx=0;} let {c:c2,r:r2}=tileAt(e.x,e.y+e.h-2); if(isSolid(c2,r2)){e.x=(c2+1)*TILE;e.vx=0;} }
+  e.y += e.vy; e.onGround = false;
+  if (e.vy > 0) {
+    let {c,r}=tileAt(e.x+4,e.y+e.h); if(isSolid(c,r)){e.y=r*TILE-e.h;e.vy=0;e.onGround=true;}
+    let {c:c2,r:r2}=tileAt(e.x+e.w-4,e.y+e.h); if(isSolid(c2,r2)){e.y=r2*TILE-e.h;e.vy=0;e.onGround=true;}
+  } else if (e.vy < 0) {
+    let {c,r}=tileAt(e.x+4,e.y); if(isSolid(c,r)){e.vy=1;e.y=(r+1)*TILE;if(cb)hitBlock(c,r);}
+    let {c:c2,r:r2}=tileAt(e.x+e.w-4,e.y); if(isSolid(c2,r2)){e.vy=1;e.y=(r2+1)*TILE;if(cb)hitBlock(c2,r2);}
+  }
+}
+
+function hitBlock(c,r) {
+  let b=blocks.find(b=>b.col===c&&b.row===r&&!b.hit);
+  if (b) { b.hit=true; particles.push({x:c*TILE+TILE/2,y:r*TILE,vx:0,vy:-5,life:40,type:'coin'}); score+=100; updateHUD(); haptic('medium'); }
+}
+function spawnStars(x,y,color) {
+  for (let i=0;i<10;i++) { let a=Math.random()*Math.PI*2,s=2+Math.random()*4; particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,life:30,type:'star',color}); }
+}
+function rectsOverlap(a,b) { return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y; }
+function updateHUD() { document.getElementById('score').textContent=score; document.getElementById('lives').textContent=lives; }
+
+function restartGame() {
+  score=0; lives=3; gameState='playing'; camX=0; frame=0;
+  buildDynamics();
+  resetPlayer();
+  updateHUD();
+  if (tg) tg.BackButton.hide();
+}
+
+canvas.addEventListener('click', () => { if(gameState==='win'||gameState==='gameover') restartGame(); });
+canvas.addEventListener('touchend', e => { e.preventDefault(); if(gameState==='win'||gameState==='gameover') restartGame(); }, {passive:false});
+
+// ── Update loop ──
+function update() {
+  frame++;
+  if (gameState === 'dead') {
+    deathTimer--;
+    if (deathTimer <= 0) { if(lives<=0){gameState='gameover';hapticNotif('error');if(tg)tg.BackButton.show();return;} resetPlayer(); gameState='playing'; }
+    player.vy += 0.5; player.y += player.vy; return;
+  }
+  if (gameState !== 'playing') return;
+
+  if (keys['ArrowLeft']||keys['KeyA'])  { player.vx=-3.5; player.dir=-1; }
+  else if (keys['ArrowRight']||keys['KeyD']) { player.vx=3.5; player.dir=1; }
+  else player.vx *= 0.8;
+
+  const jumpKey = keys['Space']||keys['ArrowUp']||keys['KeyW'];
+  if (player.onGround) player.jumpsLeft = 2;
+  if (jumpKey && !player.jumpPressed && player.jumpsLeft > 0) {
+    player.vy = -9.5; player.onGround = false; player.jumpsLeft--;
+    haptic(player.jumpsLeft === 0 ? 'heavy' : 'light');
+    if (player.jumpsLeft === 0) {
+      for (let i=0;i<10;i++) {
+        let a=Math.random()*Math.PI*2;
+        particles.push({x:player.x+player.w/2,y:player.y+player.h,vx:Math.cos(a)*3,vy:Math.abs(Math.sin(a))*2+1,life:20,type:'star',color:'#f7c948'});
+      }
+    }
+    player.jumpPressed = true;
+  }
+  if (!jumpKey) player.jumpPressed = false;
+
+  player.vy += 0.45; if (player.vy > 12) player.vy = 12;
+  moveEntity(player, true);
+  player.animTimer++;
+  if (Math.abs(player.vx)>0.5&&player.onGround&&player.animTimer%7===0) player.animFrame=(player.animFrame+1)%4;
+  if (player.y > canvas.height + 200) die();
+
+  let target = player.x - canvas.width / 3;
+  camX = Math.max(0, Math.min(target, WORLD_W*TILE - canvas.width));
+  if (player.invincible > 0) player.invincible--;
+
+  enemies.forEach(e => {
+    if (!e.alive) return;
+    if (e.dead) { e.deadTimer--; if(e.deadTimer<=0) e.alive=false; return; }
+    e.animT++; e.vy+=0.45; if(e.vy>12) e.vy=12;
+    e.x += e.vx;
+    let {c,r}=tileAt(e.vx>0?e.x+e.w:e.x,e.y+e.h-4); if(isSolid(c,r)) e.vx*=-1;
+    e.y += e.vy;
+    let {c:fc,r:fr}=tileAt(e.x+e.w/2,e.y+e.h); if(isSolid(fc,fr)){e.y=fr*TILE-e.h;e.vy=0;}
+    if (e.y > canvas.height + 200) e.alive = false;
+    if (player.invincible===0 && rectsOverlap(player,e)) {
+      if (player.vy>0 && player.y+player.h<e.y+e.h*0.6) {
+        e.dead=true; e.deadTimer=30; player.vy=-7; score+=300; updateHUD();
+        haptic('heavy'); spawnStars(e.x+e.w/2,e.y,'#f7c948');
+      } else die();
+    }
+  });
+
+  coins.forEach(c => {
+    if (!c.alive) return; c.anim += 0.08;
+    if (rectsOverlap(player,{x:c.x,y:c.y,w:c.w,h:c.h})) {
+      c.alive=false; score+=50; updateHUD(); haptic('light');
+      particles.push({x:c.x+8,y:c.y,vx:0,vy:-3,life:25,type:'coin'});
+    }
+  });
+
+  particles.forEach(p => { p.x+=p.vx; p.y+=p.vy; p.vy+=0.3; p.life--; });
+  particles = particles.filter(p => p.life > 0);
+
+  if (player.x+player.w > (WORLD_W-3)*TILE && player.y < 12*TILE) {
+    gameState = 'win';
+    hapticNotif('success');
+    if (tg) tg.BackButton.show();
+  }
+}
+
+function die() {
+  if (player.invincible > 0) return;
+  lives--; updateHUD(); gameState='dead'; deathTimer=80; player.vy=-10; player.invincible=200;
+  hapticNotif('error');
+  spawnStars(player.x+player.w/2, player.y, '#f5f0e8');
+}
+function resetPlayer() {
+  player.x=TILE*2; player.y=TILE*10; player.vx=0; player.vy=0;
+  camX=0; player.jumpsLeft=2; player.jumpPressed=false;
+}
+
+// ── Drawing ──
+function drawTile(c,r,t) {
+  const x=c*TILE-camX, y=r*TILE;
+  if (x<-TILE||x>canvas.width) return;
+  if (t===1) {
+    ctx.fillStyle=PAL.ground; ctx.fillRect(x,y+6,TILE,TILE-6);
+    ctx.fillStyle=PAL.groundTop; ctx.fillRect(x,y,TILE,8);
+    ctx.fillStyle='#3a8826'; for(let i=0;i<TILE;i+=8) ctx.fillRect(x+i,y,4,4);
+  } else if (t===2) {
+    ctx.fillStyle=PAL.brick; ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle=PAL.brickDark;
+    ctx.fillRect(x,y+TILE/2,TILE,2); ctx.fillRect(x+TILE/2,y,2,TILE/2);
+    ctx.fillRect(x,y,TILE,2); ctx.fillRect(x,y,2,TILE);
+  } else if (t===3) {
+    let b=blocks.find(b=>b.col===c&&b.row===r), hit=b&&b.hit;
+    ctx.fillStyle=hit?'#888':PAL.coin; ctx.fillRect(x,y,TILE,TILE);
+    ctx.fillStyle=hit?'#666':'#c08800';
+    ctx.fillRect(x,y,TILE,3); ctx.fillRect(x,y,3,TILE); ctx.fillRect(x+TILE-3,y,3,TILE); ctx.fillRect(x,y+TILE-3,TILE,3);
+    if (!hit) { ctx.fillStyle='#fff'; ctx.font='bold 18px monospace'; ctx.fillText('?',x+9,y+22); }
+  }
+}
+
+function drawHanuman() {
+  const px=Math.round(player.x-camX), py=Math.round(player.y);
+  if (player.invincible>0&&frame%4<2) return;
+  const flip=player.dir<0;
+  ctx.save();
+  if (flip) { ctx.translate(px+player.w,py); ctx.scale(-1,1); } else ctx.translate(px,py);
+  const af=player.animFrame, og=player.onGround, running=Math.abs(player.vx)>0.5&&og;
+  const legSwing=running?(af%2===0?3:-3):0;
+  const armSwing=running?(af%2===0?-4:4):(player.vy<0?-8:0);
+  // tail
+  const tailCurl=[{x:-4,y:0},{x:-7,y:3},{x:-8,y:7},{x:-7,y:11},{x:-4,y:14},{x:0,y:16},{x:3,y:17}];
+  ctx.save(); ctx.translate(2,16);
+  tailCurl.forEach((pt,i)=>{ ctx.fillStyle=i%2===0?PAL.tail:PAL.furShadow; ctx.fillRect(pt.x,pt.y,5,5); });
+  ctx.restore();
+  // legs
+  ctx.fillStyle=PAL.blue; ctx.fillRect(14,24-legSwing,10,12); ctx.fillRect(6,24+legSwing,10,12);
+  ctx.fillStyle=PAL.gold; ctx.fillRect(13,34-legSwing,12,5); ctx.fillRect(5,34+legSwing,12,5);
+  ctx.fillStyle=PAL.goldDark; ctx.fillRect(13,33-legSwing,12,2); ctx.fillRect(5,33+legSwing,12,2);
+  // dhoti
+  ctx.fillStyle=PAL.blue; ctx.fillRect(4,20,22,8);
+  ctx.fillStyle=PAL.blueLight; ctx.fillRect(4,20,22,3);
+  ctx.fillStyle=PAL.blueDark; ctx.fillRect(4,25,22,3);
+  ctx.fillStyle=PAL.gold; ctx.fillRect(4,27,22,2); ctx.fillRect(4,20,22,1);
+  // armor
+  ctx.fillStyle=PAL.armor; ctx.fillRect(6,10,18,12);
+  ctx.fillStyle=PAL.armorShine; ctx.fillRect(9,11,5,6);
+  ctx.fillStyle=PAL.gold;
+  ctx.fillRect(6,10,18,2); ctx.fillRect(6,20,18,2); ctx.fillRect(6,10,2,12); ctx.fillRect(22,10,2,12);
+  ctx.fillStyle=PAL.red; ctx.fillRect(13,13,4,5);
+  ctx.fillStyle='#ff6666'; ctx.fillRect(14,14,2,2);
+  ctx.fillStyle=PAL.gold; for(let i=0;i<5;i++) ctx.fillRect(8+i*3,10,2,2);
+  // arms
+  ctx.fillStyle=PAL.armor; ctx.fillRect(22,10+armSwing,6,9);
+  ctx.fillStyle=PAL.fur; ctx.fillRect(23,18+armSwing,5,5);
+  if (!og&&player.vy<0) { ctx.fillStyle=PAL.skin; ctx.fillRect(25,15+armSwing,3,4); }
+  ctx.fillStyle=PAL.armor; ctx.fillRect(2,10-armSwing,6,9);
+  ctx.fillStyle=PAL.fur; ctx.fillRect(2,18-armSwing,5,5);
+  ctx.fillStyle=PAL.gold;
+  ctx.fillRect(22,12,6,2); ctx.fillRect(2,12,6,2); ctx.fillRect(22,16,6,2); ctx.fillRect(2,16,6,2);
+  // head
+  ctx.fillStyle=PAL.fur; ctx.fillRect(7,0,16,13);
+  ctx.fillStyle=PAL.skin; ctx.fillRect(9,4,12,8);
+  ctx.fillStyle=PAL.furShadow; ctx.fillRect(11,7,8,5);
+  ctx.fillStyle=PAL.skin; ctx.fillRect(12,8,6,3);
+  ctx.fillStyle='#906040'; ctx.fillRect(13,9,2,2); ctx.fillRect(16,9,2,2);
+  ctx.fillStyle='#000'; ctx.fillRect(10,5,4,4); ctx.fillRect(17,5,4,4);
+  ctx.fillStyle='#fff'; ctx.fillRect(11,5,2,2); ctx.fillRect(18,5,2,2);
+  ctx.fillStyle=PAL.fur; ctx.fillRect(5,2,4,6); ctx.fillRect(21,2,4,6);
+  ctx.fillStyle=PAL.skin; ctx.fillRect(6,3,2,4); ctx.fillRect(22,3,2,4);
+  ctx.fillStyle=PAL.gold; ctx.fillRect(7,0,16,3);
+  ctx.fillStyle=PAL.red; ctx.fillRect(13,0,4,3);
+  ctx.fillStyle=PAL.armorShine; ctx.fillRect(14,0,2,2);
+  ctx.restore();
+}
+
+function drawDemon(e) {
+  if (!e.alive) return;
+  const x=Math.round(e.x-camX), y=Math.round(e.y);
+  if (x<-60||x>canvas.width+60) return;
+  if (e.dead) { ctx.fillStyle=PAL.enemy; ctx.fillRect(x,y+e.h-8,e.w,8); return; }
+  const bob=Math.sin(e.animT*0.15)*2;
+  ctx.save(); ctx.translate(x,y+bob);
+  ctx.fillStyle=PAL.enemy; ctx.fillRect(4,8,20,16); ctx.fillRect(6,0,16,10);
+  ctx.fillStyle='#aa0000'; ctx.fillRect(7,-5,4,6); ctx.fillRect(17,-5,4,6);
+  ctx.fillStyle='#ff4444'; ctx.fillRect(8,-7,2,3); ctx.fillRect(18,-7,2,3);
+  ctx.fillStyle='#ffdd00'; ctx.fillRect(9,2,4,4); ctx.fillRect(17,2,4,4);
+  ctx.fillStyle='#ff8800'; ctx.fillRect(10,3,2,2); ctx.fillRect(18,3,2,2);
+  ctx.fillStyle=PAL.enemyDark; ctx.fillRect(0,8,5,12); ctx.fillRect(23,8,5,12);
+  ctx.fillStyle='#ccaacc'; ctx.fillRect(0,18,3,3); ctx.fillRect(24,18,3,3);
+  const lswing=Math.sin(e.animT*0.2)*4;
+  ctx.fillStyle=PAL.enemyDark; ctx.fillRect(6,24+lswing,8,8); ctx.fillRect(15,24-lswing,8,8);
+  ctx.restore();
+}
+
+function drawCoin(c) {
+  if (!c.alive) return;
+  const x=Math.round(c.x-camX), y=Math.round(c.y);
+  if (x<-20||x>canvas.width+20) return;
+  const w=Math.abs(Math.cos(c.anim))*16;
+  ctx.fillStyle=PAL.coin; ctx.fillRect(x+(16-w)/2,y,w,16);
+  if (w>8) { ctx.fillStyle=PAL.coinShine; ctx.fillRect(x+(16-w)/2+2,y+2,4,4); }
+}
+
+function drawCloud(x,y) {
+  ctx.fillStyle=PAL.cloudShadow; ctx.fillRect(x+4,y+12,40,16); ctx.fillRect(x+14,y+4,24,12); ctx.fillRect(x,y+10,16,14);
+  ctx.fillStyle=PAL.cloud; ctx.fillRect(x,y+8,40,16); ctx.fillRect(x+8,y,24,12); ctx.fillRect(x+32,y+6,12,14);
+}
+
+function drawBackground() {
+  const grad=ctx.createLinearGradient(0,0,0,canvas.height);
+  grad.addColorStop(0,'#ff9944'); grad.addColorStop(0.4,'#ffcc66'); grad.addColorStop(1,'#88ccff');
+  ctx.fillStyle=grad; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#ffee44'; ctx.fillRect(680,20,40,40);
+  ctx.fillStyle='#ffdd22';
+  for (let a=0;a<8;a++) { let r=a*Math.PI/4; ctx.fillRect(700+Math.cos(r)*28-3,40+Math.sin(r)*28-3,6,6); }
+  ctx.save(); ctx.globalAlpha=0.8;
+  const cp=camX*0.3;
+  drawCloud(100-cp%800,50); drawCloud(350-cp%800+400,70); drawCloud(600-cp%800,35);
+  ctx.restore();
+  ctx.fillStyle='rgba(180,100,60,0.3)';
+  [100,250,400,550,700].forEach((mx,i) => { ctx.fillRect(mx-camX*0.15,canvas.height-TILE-(60+i*10),80,60+i*10); });
+}
+
+function drawFlag() {
+  const fc=WORLD_W-3, fx=fc*TILE-camX;
+  ctx.fillStyle=PAL.flagPole; ctx.fillRect(fx+14,7*TILE,4,5*TILE);
+  ctx.fillStyle=PAL.flag; ctx.fillRect(fx+18,7*TILE,20,14);
+  ctx.fillStyle='#c09000'; ctx.fillRect(fx+18,7*TILE,20,3);
+}
+
+function drawParticle(p) {
+  if (p.type==='coin') { ctx.fillStyle=PAL.coin; ctx.fillRect(p.x-camX-6,p.y-8,12,16); }
+  else { ctx.fillStyle=p.color||'#f7c948'; ctx.fillRect(p.x-camX-3,p.y-3,6,6); }
+}
+
+function drawOverlay() {
+  if (gameState==='win') {
+    ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#f7c948'; ctx.font='22px "Press Start 2P"'; ctx.fillText('JAY HANUMAN!',canvas.width/2-155,canvas.height/2-30);
+    ctx.fillStyle='#fff'; ctx.font='10px "Press Start 2P"';
+    ctx.fillText('Score: '+score, canvas.width/2-55, canvas.height/2+15);
+    ctx.fillText('Tap to play again', canvas.width/2-90, canvas.height/2+50);
+  }
+  if (gameState==='gameover') {
+    ctx.fillStyle='rgba(0,0,0,0.7)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#e03030'; ctx.font='20px "Press Start 2P"'; ctx.fillText('GAME OVER',canvas.width/2-110,canvas.height/2-20);
+    ctx.fillStyle='#fff'; ctx.font='10px "Press Start 2P"'; ctx.fillText('Tap to restart',canvas.width/2-75,canvas.height/2+20);
+  }
+}
+
+function draw() {
+  drawBackground();
+  for (let r=0;r<WORLD_H;r++) for (let c=0;c<WORLD_W;c++) if(level[r][c]) drawTile(c,r,level[r][c]);
+  blocks.forEach(b => drawTile(b.col,b.row,3));
+  drawFlag();
+  coins.forEach(drawCoin);
+  enemies.forEach(drawDemon);
+  drawHanuman();
+  particles.forEach(drawParticle);
+  drawOverlay();
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>
